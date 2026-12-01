@@ -22,20 +22,11 @@ class KnnClassifier(
     private data class Neighbor(val record: TrafficRecord, val distanceSquared: Double)
 
     override fun classify(record: TrafficRecord): Prediction {
-
-        // Max-Heap di dimensione fissa k per raccogliere i k vicini più prossimi
-        // Mantiene in cima il vicino attualmente più lontano tra i migliori k
         val maxHeap = PriorityQueue<Neighbor>(k) { a, b ->
             b.distanceSquared.compareTo(a.distanceSquared)
         }
 
-        var bestLabel: String = ""
-        val predictedIsAttack: Boolean
         val targetFeature = record.features
-
-        val labelVotes = HashMap<String, Int>(k)
-        var attackVotes = 0
-        var maxVotes = -1
 
         for (candidate in trainSet) {
             val distSquared = euclideanDistanceSquared(targetFeature, candidate.features)
@@ -43,31 +34,51 @@ class KnnClassifier(
             if (maxHeap.size < k) {
                 maxHeap.offer(Neighbor(candidate, distSquared))
             } else {
-                if (maxHeap.peek() == null) TODO("NULL POINTER EXCEPTION")
+                // L'heap ha sempre k elementi qui (k > 0), quindi peek() non può mai essere null.
+                val worst = maxHeap.peek()!!
 
-                if (distSquared < maxHeap.peek().distanceSquared) {
+                if (distSquared < worst.distanceSquared) {
                     maxHeap.poll()
                     maxHeap.offer(Neighbor(candidate, distSquared))
                 }
             }
         }
 
-        // Votazione a maggioranza sui k vicini
+        // Mappe per tracciare voti, distanza minima e se l'etichetta è un attacco
+        val labelVotes = HashMap<String, Int>()
+        val labelMinDistance = HashMap<String, Double>()
+        val labelIsAttack = HashMap<String, Boolean>()
+
         while (maxHeap.isNotEmpty()) {
-            val neighbor = maxHeap.poll().record
-            labelVotes[neighbor.label] = (labelVotes[neighbor.label] ?: 0) + 1
-            if (neighbor.isAttack) attackVotes++
+            val neighbor = maxHeap.poll()
+            val label = neighbor.record.label
+
+            labelVotes[label] = (labelVotes[label] ?: 0) + 1
+            labelIsAttack[label] = neighbor.record.isAttack
+
+            // Aggiorna la distanza minima trovata per questa etichetta (serve per i pareggi)
+            val currentMin = labelMinDistance[label] ?: Double.MAX_VALUE
+            if (neighbor.distanceSquared < currentMin) {
+                labelMinDistance[label] = neighbor.distanceSquared
+            }
         }
 
-        // Determina l'etichetta più frequente
+        var bestLabel = ""
+        var maxVotes = -1
+        var bestMinDist = Double.MAX_VALUE
+
         for ((label, count) in labelVotes) {
-            if (count > maxVotes) {
+            val minDist = labelMinDistance[label]!!
+
+            // Vince chi ha più voti. A parità di voti, vince la classe con il vicino più prossimo.
+            if (count > maxVotes || (count == maxVotes && minDist < bestMinDist)) {
                 maxVotes = count
+                bestMinDist = minDist
                 bestLabel = label
             }
         }
 
-        predictedIsAttack = attackVotes > (k / 2)
+        val predictedIsAttack = labelIsAttack[bestLabel] ?: false
 
         return Prediction(label = bestLabel, isAttack = predictedIsAttack)
     }
@@ -76,10 +87,10 @@ class KnnClassifier(
         var sum = 0.0
         val size = a.size
 
-        repeat(size, fun(i: Int) {
+        for (i in 0 until size) {
             val diff = a[i] - b[i]
             sum += diff * diff
-        })
+        }
 
         return sum
     }

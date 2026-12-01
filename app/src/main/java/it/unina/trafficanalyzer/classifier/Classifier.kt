@@ -1,4 +1,3 @@
-// DEVI IMPLEMENTARLO TU FRANCE
 /**
  * Risultato della classificazione di un record:
  * la classe prevista e se quella classe è un attacco.
