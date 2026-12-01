@@ -13,16 +13,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import it.unina.trafficanalyzer.ui.theme.TrafficAnalyzerTheme
 import android.util.Log
+import it.unina.trafficanalyzer.classifier.KnnClassifier
 import it.unina.trafficanalyzer.data.DatasetLoader
+import it.unina.trafficanalyzer.pipeline.BenchmarkRunner
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // PROVVISORIO: legge i file sul thread principale, da togliere dopo la verifica
-        val loader = DatasetLoader(this)
-        val train = loader.loadTrain()
-        val stream = loader.loadStream()
-        Log.d("Dataset", "train=${train.size} stream=${stream.size} attacchi=${stream.count { it.isAttack }}")
+        // PROVVISORIO: lancia il benchmark all'avvio e scrive i risultati in Logcat (tag "Benchmark").
+        // Verrà sostituito dal servizio in background e dalla schermata di Francesco.
+        Thread({ runBenchmark() }, "benchmark").start()
         enableEdgeToEdge()
         setContent {
             TrafficAnalyzerTheme {
@@ -34,6 +35,31 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun runBenchmark() {
+        try {
+            val loader = DatasetLoader(this)
+            val train = loader.loadTrain()
+            val stream = loader.loadStream()
+            val classifier = KnnClassifier(train, k = 3)
+            Log.d(TAG, "train=${train.size} stream=${stream.size} core=${Runtime.getRuntime().availableProcessors()}")
+
+            val results = BenchmarkRunner(stream, classifier).run()
+            val baseline = results.first()
+            for (r in results) {
+                Log.d(TAG, String.format(Locale.US,
+                    "%-10s %-6s worker=%d  mediana=%8.1f ms  throughput=%7.0f rec/s  speedup=%.2f  accuratezza=%.3f  per worker=%s",
+                    r.config.mode, r.config.counterMode, r.config.workerCount, r.medianMillis, r.medianThroughput,
+                    r.speedupOver(baseline), r.runs.first().accuracy, r.runs.last().recordsPerWorker))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Benchmark fallito", e)
+        }
+    }
+
+    companion object {
+        private const val TAG = "Benchmark"
     }
 }
 
