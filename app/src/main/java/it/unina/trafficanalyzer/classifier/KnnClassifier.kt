@@ -18,7 +18,6 @@ class KnnClassifier(
         require(k <= trainSet.size) { "k non può superare la dimensione del training set" }
     }
 
-    // Struttura di supporto locale per memorizzare vicino e distanza
     private data class Neighbor(val record: TrafficRecord, val distanceSquared: Double)
 
     override fun classify(record: TrafficRecord): Prediction {
@@ -34,7 +33,6 @@ class KnnClassifier(
             if (maxHeap.size < k) {
                 maxHeap.offer(Neighbor(candidate, distSquared))
             } else {
-                // L'heap ha sempre k elementi qui (k > 0), quindi peek() non può mai essere null.
                 val worst = maxHeap.peek()!!
 
                 if (distSquared < worst.distanceSquared) {
@@ -44,7 +42,6 @@ class KnnClassifier(
             }
         }
 
-        // Mappe per tracciare voti, distanza minima e se l'etichetta è un attacco
         val labelVotes = HashMap<String, Int>()
         val labelMinDistance = HashMap<String, Double>()
         val labelIsAttack = HashMap<String, Boolean>()
@@ -56,7 +53,6 @@ class KnnClassifier(
             labelVotes[label] = (labelVotes[label] ?: 0) + 1
             labelIsAttack[label] = neighbor.record.isAttack
 
-            // Aggiorna la distanza minima trovata per questa etichetta (serve per i pareggi)
             val currentMin = labelMinDistance[label] ?: Double.MAX_VALUE
             if (neighbor.distanceSquared < currentMin) {
                 labelMinDistance[label] = neighbor.distanceSquared
@@ -70,7 +66,6 @@ class KnnClassifier(
         for ((label, count) in labelVotes) {
             val minDist = labelMinDistance[label]!!
 
-            // Vince chi ha più voti. A parità di voti, vince la classe con il vicino più prossimo.
             if (count > maxVotes || (count == maxVotes && minDist < bestMinDist)) {
                 maxVotes = count
                 bestMinDist = minDist
