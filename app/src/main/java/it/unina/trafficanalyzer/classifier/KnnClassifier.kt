@@ -47,7 +47,7 @@ class KnnClassifier(
         val labelIsAttack = HashMap<String, Boolean>()
 
         while (maxHeap.isNotEmpty()) {
-            val neighbor = maxHeap.poll()
+            val neighbor = maxHeap.poll()!!
             val label = neighbor.record.label
 
             labelVotes[label] = (labelVotes[label] ?: 0) + 1
