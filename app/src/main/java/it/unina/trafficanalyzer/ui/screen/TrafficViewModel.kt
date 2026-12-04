@@ -1,4 +1,174 @@
 package it.unina.trafficanalyzer.ui.screen
 
-class TrafficViewModel {
+import androidx.lifecycle.ViewModel
+import it.unina.trafficanalyzer.monitor.ResourceSample
+import it.unina.trafficanalyzer.pipeline.ExecutionMode
+import it.unina.trafficanalyzer.pipeline.PipelineConfig
+import it.unina.trafficanalyzer.pipeline.PipelineMetrics
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+private const val DEFAULT_STREAM_RATE = 500
+private const val DEFAULT_PIPELINE_WORKER_COUNT = 2
+
+/**
+ * Stato immutabile della schermata di analisi.
+ *
+ * [workerCount] e [recordsPerSecond] sono sempre coerenti con [mode]: in
+ * [ExecutionMode.SEQUENTIAL] valgono rispettivamente 1 e null. La scelta
+ * dell'utente in modalità pipeline è conservata a parte in
+ * [preferredPipelineWorkerCount], cosi' non va persa quando si passa
+ * temporaneamente a sequenziale e poi si torna a pipeline.
+ */
+data class TrafficUiState(
+    val mode: ExecutionMode = ExecutionMode.PIPELINE,
+    val workerCount: Int = DEFAULT_PIPELINE_WORKER_COUNT,
+    val preferredPipelineWorkerCount: Int = DEFAULT_PIPELINE_WORKER_COUNT,
+    val queueCapacity: Int = 100,
+    val recordsPerSecond: Int? = DEFAULT_STREAM_RATE,
+    val isRunning: Boolean = false,
+    val lastMetrics: PipelineMetrics? = null,
+    val resourceSamples: List<ResourceSample> = emptyList(),
+    val errorMessage: String? = null
+)
+
+/**
+ * ViewModel responsabile dello stato della UI
+ * e della configurazione della pipeline.
+ */
+class TrafficViewModel : ViewModel() {
+
+    private val _uiState = MutableStateFlow(TrafficUiState())
+
+    val uiState: StateFlow<TrafficUiState> = _uiState.asStateFlow()
+
+    /**
+     * Modifica la modalità di esecuzione.
+     *
+     * In modalità sequenziale l'invariante "1 worker, nessun limite di ritmo"
+     * viene imposta subito nello stato osservabile, non solo in [buildConfig],
+     * cosi' chi legge [uiState] (UI, test, altri consumatori) non vede mai uno
+     * stato incoerente con la modalità corrente. Tornando a [ExecutionMode.PIPELINE]
+     * si ripristina l'ultimo numero di worker scelto dall'utente in quella modalità
+     * ([TrafficUiState.preferredPipelineWorkerCount]), che non viene mai perso.
+     */
+    fun setMode(mode: ExecutionMode) {
+        _uiState.update { state ->
+            if (state.isRunning) {
+                state
+            } else when (mode) {
+                ExecutionMode.SEQUENTIAL -> state.copy(
+                    mode = mode,
+                    workerCount = 1,
+                    recordsPerSecond = null
+                )
+                ExecutionMode.PIPELINE -> state.copy(
+                    mode = mode,
+                    workerCount = state.preferredPipelineWorkerCount,
+                    recordsPerSecond = state.recordsPerSecond ?: DEFAULT_STREAM_RATE
+                )
+            }
+        }
+    }
+
+    /**
+     * Imposta il numero di worker consentito.
+     * Ignorato in modalità sequenziale, dove il numero di worker è fissato a 1.
+     */
+    fun setWorkerCount(count: Int) {
+        require(count in ALLOWED_WORKER_COUNTS) {
+            "Numero di worker non supportato: $count"
+        }
+
+        _uiState.update { state ->
+            if (state.isRunning || state.mode == ExecutionMode.SEQUENTIAL) {
+                state
+            } else {
+                state.copy(workerCount = count, preferredPipelineWorkerCount = count)
+            }
+        }
+    }
+
+    /**
+     * Attiva o disattiva il limite di generazione dei record.
+     * Null indica generazione senza limite di ritmo.
+     * Ignorato in modalità sequenziale, dove non esiste un ritmo di generazione.
+     */
+    fun setBenchmarkMode(enabled: Boolean) {
+        _uiState.update { state ->
+            if (state.isRunning || state.mode == ExecutionMode.SEQUENTIAL) {
+                state
+            } else {
+                state.copy(
+                    recordsPerSecond = if (enabled) {
+                        null
+                    } else {
+                        DEFAULT_STREAM_RATE
+                    }
+                )
+            }
+        }
+    }
+
+    /**
+     * Costruisce la configurazione da passare al runner.
+     *
+     * Le invarianti sulla modalità sequenziale sono già garantite dallo stato
+     * (vedi [setMode]), quindi qui si legge direttamente lo stato corrente senza
+     * doverle ricalcolare.
+     */
+    fun buildConfig(): PipelineConfig {
+        val current = _uiState.value
+
+        return PipelineConfig(
+            mode = current.mode,
+            workerCount = current.workerCount,
+            queueCapacity = current.queueCapacity,
+            recordsPerSecond = current.recordsPerSecond
+        )
+    }
+
+    /**
+     * Segnala l'inizio dell'elaborazione.
+     */
+    fun onExecutionStarted() {
+        _uiState.update {
+            it.copy(
+                isRunning = true, errorMessage = null
+            )
+        }
+    }
+
+    /**
+     * Aggiorna i risultati al termine dell'elaborazione.
+     */
+    fun onExecutionCompleted(
+        metrics: PipelineMetrics, samples: List<ResourceSample>
+    ) {
+        _uiState.update {
+            it.copy(
+                isRunning = false,
+                lastMetrics = metrics,
+                resourceSamples = samples.toList(),
+                errorMessage = null
+            )
+        }
+    }
+
+    /**
+     * Registra un errore e ripristina lo stato di esecuzione.
+     */
+    fun onExecutionFailed(message: String) {
+        _uiState.update {
+            it.copy(
+                isRunning = false, errorMessage = message
+            )
+        }
+    }
+
+    private companion object {
+        val ALLOWED_WORKER_COUNTS = setOf(1, 2, 4)
+    }
 }
