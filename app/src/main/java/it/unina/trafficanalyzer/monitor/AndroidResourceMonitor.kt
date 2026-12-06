@@ -4,8 +4,17 @@ import android.os.Process
 import android.os.SystemClock
 
 /**
- * Un monitor delle risorse: campiona tempo CPU cumulativo, heap usata e numero di thread
- * del processo isolando il lavoro su un [Thread] esplicito.
+ * Un monitor delle risorse: campiona tempo CPU cumulativo, heap Java usata e numero
+ * di thread Java attivi, isolando il lavoro su un [Thread] esplicito.
+ *
+ * Note di design:
+ * - Nessun limite al numero di campioni raccolti: la prova decide la durata e il monitor
+ *   non deve perdere dati silenziosamente. Se la memoria è un vincolo reale per prove molto
+ *   lunghe, va gestito esplicitamente (es. troncando lato chiamante, o esportando e
+ *   azzerando periodicamente), non con una perdita invisibile dentro il monitor.
+ * - Un errore isolato nella cattura di un campione (es. una chiamata di sistema che fallisce
+ *   una tantum) non interrompe il monitoraggio: il campione viene scartato e si continua.
+ *   Il monitor si ferma solo su `stop()` esplicito o su errori consecutivi persistenti.
  */
 class AndroidResourceMonitor : ResourceMonitor {
 
@@ -116,25 +125,29 @@ class AndroidResourceMonitor : ResourceMonitor {
 
     private fun captureSample(): ResourceSample {
         val runtime = Runtime.getRuntime()
+        // Heap Java (totalMemory - freeMemory): non include memoria nativa (JNI,
+        // buffer diretti, ecc.), che la JVM non misura con queste API.
         val usedMemory = runtime.totalMemory() - runtime.freeMemory()
 
         return ResourceSample(
             timeMillis = SystemClock.elapsedRealtime(),
             cpuTimeMillis = Process.getElapsedCpuTime(),
             usedMemoryBytes = usedMemory,
-            threadCount = countProcessThreads()
+            threadCount = countJavaThreads()
         )
     }
 
     /**
-     * Numero di thread attivi nel processo.
+     * Numero di thread Java attivi nel processo (non include eventuali thread
+     * nativi creati fuori dalla JVM, ad es. da codice JNI).
      *
      * Non usa [Thread.activeCount], che conta solo il thread group corrente ed è
      * documentato come stima approssimata. Si risale invece al thread group radice
      * (antenato di ogni gruppo nella JVM) e si enumera da lì: questo copre tutti i
-     * thread del processo, non solo quelli creati nello stesso gruppo del chiamante.
+     * thread Java del processo, non solo quelli creati nello stesso gruppo del
+     * chiamante.
      */
-    private fun countProcessThreads(): Int {
+    private fun countJavaThreads(): Int {
         var root = Thread.currentThread().threadGroup ?: return Thread.activeCount()
         while (true) {
             val parent = root.parent ?: break

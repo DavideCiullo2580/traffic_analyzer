@@ -1,4 +1,3 @@
-
 package it.unina.trafficanalyzer.service
 
 import android.app.Notification
@@ -40,6 +39,13 @@ interface AnalysisCallback {
  *
  * L'elaborazione avviene su un thread dedicato,
  * separato dal Main Thread Android.
+ *
+ * Nota sul Manifest: perché questo servizio parta correttamente, in particolare
+ * da Android 14 (UPSIDE_DOWN_CAKE) in su, il progetto deve dichiarare:
+ * - i permessi `FOREGROUND_SERVICE` e `FOREGROUND_SERVICE_DATA_SYNC`;
+ * - il `<service>` con `android:foregroundServiceType="dataSync"`.
+ * Senza queste dichiarazioni la build compila comunque, ma `startForeground`
+ * lancia un'eccezione a runtime.
  */
 class TrafficService : Service() {
 
@@ -130,7 +136,7 @@ class TrafficService : Service() {
         val thread = Thread({
 
             var metrics: PipelineMetrics? = null
-            var failure: Exception? = null
+            var failure: Throwable? = null
 
             try {
 
@@ -145,9 +151,12 @@ class TrafficService : Service() {
                 Thread.currentThread().interrupt()
                 failure = e
 
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
 
-                failure = e
+                // Throwable e non solo Exception: un Error (es. OutOfMemoryError)
+                // non deve impedire il cleanup né lasciare la callback inevasa,
+                // altrimenti la UI resta bloccata su "in corso" per sempre.
+                failure = t
 
             } finally {
 
@@ -169,9 +178,9 @@ class TrafficService : Service() {
                 runnerThread = null
                 running.set(false)
 
-                updateNotification(
-                    "Analisi completata. In attesa..."
-                )
+                // Analisi terminata (con successo o errore): il servizio non deve
+                // restare in primo piano né vivo in attesa di nulla.
+                stopForegroundAndService()
             }
 
             // La callback viene consegnata dopo la pulizia
@@ -245,6 +254,20 @@ class TrafficService : Service() {
                 notification
             )
         }
+    }
+
+    /**
+     * Arresta il servizio a fine analisi: rimuove la notifica persistente
+     * e ferma il servizio stesso. Senza questa chiamata, notifica e servizio
+     * resterebbero attivi indefinitamente dopo che l'analisi è terminata,
+     * consumando batteria senza motivo.
+     *
+     * Il progetto ha minSdk 26, quindi [STOP_FOREGROUND_REMOVE] (disponibile da
+     * API 24) è sempre supportato: non serve un ramo per versioni precedenti.
+     */
+    private fun stopForegroundAndService() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     /**

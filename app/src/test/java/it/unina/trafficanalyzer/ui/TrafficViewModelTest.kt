@@ -7,6 +7,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * Suite di test unitari per [TrafficViewModel].
+ * Verifica l'applicazione delle regole di business (es. la modalità SEQUENTIAL
+ * forza 1 worker e nessun limite di ritmo) e la corretta propagazione dello
+ * stato UI osservabile tramite [TrafficViewModel.uiState].
+ */
 class TrafficViewModelTest {
 
     @Test

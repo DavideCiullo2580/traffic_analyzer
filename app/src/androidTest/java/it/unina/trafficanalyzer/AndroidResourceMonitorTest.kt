@@ -168,7 +168,7 @@ class AndroidResourceMonitorTest {
                             lastTime = sample.timeMillis
                         }
                     }
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     errorCount.incrementAndGet()
                 }
             }
@@ -178,6 +178,7 @@ class AndroidResourceMonitorTest {
 
         executor.shutdown()
         executor.awaitTermination(2, TimeUnit.SECONDS)
+        assertTrue("I thread non sono terminati in tempo", executor.awaitTermination(2, TimeUnit.SECONDS))
 
         monitor.stop()
 
