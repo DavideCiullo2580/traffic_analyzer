@@ -2,6 +2,7 @@ package it.unina.trafficanalyzer.ui.screen
 
 import androidx.lifecycle.ViewModel
 import it.unina.trafficanalyzer.monitor.ResourceSample
+import it.unina.trafficanalyzer.pipeline.CounterMode
 import it.unina.trafficanalyzer.pipeline.ExecutionMode
 import it.unina.trafficanalyzer.pipeline.PipelineConfig
 import it.unina.trafficanalyzer.pipeline.PipelineMetrics
@@ -12,6 +13,8 @@ import kotlinx.coroutines.flow.update
 
 private const val DEFAULT_STREAM_RATE = 500
 private const val DEFAULT_PIPELINE_WORKER_COUNT = 2
+private const val MIN_RECORDS_PER_SECOND = 50
+private const val MAX_RECORDS_PER_SECOND = 2000
 
 /**
  * Stato immutabile della schermata di analisi.
@@ -21,11 +24,18 @@ private const val DEFAULT_PIPELINE_WORKER_COUNT = 2
  * dell'utente in modalità pipeline è conservata a parte in
  * [preferredPipelineWorkerCount], cosi' non va persa quando si passa
  * temporaneamente a sequenziale e poi si torna a pipeline.
+ *
+ * [counterMode] ha senso solo in modalità pipeline (sceglie se i contatori
+ * condivisi dei worker sono aggiornati con incrementi non sincronizzati,
+ * [CounterMode.LOCAL], o con [java.util.concurrent.atomic.AtomicLong],
+ * [CounterMode.ATOMIC]); in sequenziale non esistono worker concorrenti,
+ * quindi il valore resta quello scelto ma non viene usato da [buildConfig].
  */
 data class TrafficUiState(
     val mode: ExecutionMode = ExecutionMode.PIPELINE,
     val workerCount: Int = DEFAULT_PIPELINE_WORKER_COUNT,
     val preferredPipelineWorkerCount: Int = DEFAULT_PIPELINE_WORKER_COUNT,
+    val counterMode: CounterMode = CounterMode.LOCAL,
     val queueCapacity: Int = 100,
     val recordsPerSecond: Int? = DEFAULT_STREAM_RATE,
     val isRunning: Boolean = false,
@@ -92,6 +102,17 @@ class TrafficViewModel : ViewModel() {
     }
 
     /**
+     * Imposta la modalità dei contatori condivisi (LOCAL/ATOMIC) usata dai worker
+     * per aggiornare i risultati. Ignorato mentre un'analisi è in corso, per non
+     * cambiare la configurazione sotto un'esecuzione già avviata.
+     */
+    fun setCounterMode(mode: CounterMode) {
+        _uiState.update { state ->
+            if (state.isRunning) state else state.copy(counterMode = mode)
+        }
+    }
+
+    /**
      * Attiva o disattiva il limite di generazione dei record.
      * Null indica generazione senza limite di ritmo.
      * Ignorato in modalità sequenziale, dove non esiste un ritmo di generazione.
@@ -113,6 +134,29 @@ class TrafficViewModel : ViewModel() {
     }
 
     /**
+     * Imposta esplicitamente il ritmo di generazione dei record (record/s),
+     * usato dallo slider nella UI. Ignorato in modalità sequenziale o mentre
+     * la modalità benchmark è attiva (nessun limite di ritmo) o un'analisi
+     * è in corso. Il valore viene vincolato all'intervallo accettato
+     * dallo slider, cosi' un valore fuori range non può mai essere impostato.
+     */
+    fun setRecordsPerSecond(recordsPerSecond: Int) {
+        _uiState.update { state ->
+            val isBenchmarkMode = state.recordsPerSecond == null
+            if (state.isRunning || state.mode == ExecutionMode.SEQUENTIAL || isBenchmarkMode) {
+                state
+            } else {
+                state.copy(
+                    recordsPerSecond = recordsPerSecond.coerceIn(
+                        MIN_RECORDS_PER_SECOND,
+                        MAX_RECORDS_PER_SECOND
+                    )
+                )
+            }
+        }
+    }
+
+    /**
      * Costruisce la configurazione da passare al runner.
      *
      * Le invarianti sulla modalità sequenziale sono già garantite dallo stato
@@ -126,7 +170,8 @@ class TrafficViewModel : ViewModel() {
             mode = current.mode,
             workerCount = current.workerCount,
             queueCapacity = current.queueCapacity,
-            recordsPerSecond = current.recordsPerSecond
+            recordsPerSecond = current.recordsPerSecond,
+            counterMode = current.counterMode
         )
     }
 
