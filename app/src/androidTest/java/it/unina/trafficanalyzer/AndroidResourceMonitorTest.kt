@@ -177,8 +177,8 @@ class AndroidResourceMonitorTest {
         startLatch.countDown()
 
         executor.shutdown()
-        executor.awaitTermination(2, TimeUnit.SECONDS)
-        assertTrue("I thread non sono terminati in tempo", executor.awaitTermination(2, TimeUnit.SECONDS))
+        val terminated = executor.awaitTermination(5, TimeUnit.SECONDS)
+        assertTrue("I thread di test non sono terminati entro il timeout", terminated)
 
         monitor.stop()
 

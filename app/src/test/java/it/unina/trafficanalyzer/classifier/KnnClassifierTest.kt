@@ -61,6 +61,27 @@ class KnnClassifierTest {
         assertTrue("Tempo calcolo <= 0, -> possibilmente non avvenuto", tempo > 0)
     }
 
+    /**
+     * Verifica che in caso di parità di voti e distanza minima il spareggio
+     * avvenga in ordine alfabetico.
+     */
+    @Test
+    fun test_tieBreakingLogic_winsAlphabeticallyOnEqualVotesAndDistance() {
+        val features = DoubleArray(TrafficRecord.FEATURE_COUNT) { 0.25 }
+        val train = listOf(
+            TrafficRecord("B_Attack", true, features.copyOf()),
+            TrafficRecord("B_Attack", true, features.copyOf()),
+            TrafficRecord("A_Attack", true, features.copyOf()),
+            TrafficRecord("A_Attack", true, features.copyOf())
+        )
+        val query = TrafficRecord("Query", false, features.copyOf())
+        val classifier = KnnClassifier(trainSet = train, k = 4)
+
+        val prediction = classifier.classify(query)
+
+        assertEquals("A_Attack", prediction.label)
+    }
+
     @Test
     fun test4ThreadSafetyUnder10kLoad() {
         val f1 = DoubleArray(19) { 0.1 }
