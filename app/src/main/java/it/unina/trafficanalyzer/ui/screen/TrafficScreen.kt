@@ -30,7 +30,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import it.unina.trafficanalyzer.monitor.ResourceSample
 import it.unina.trafficanalyzer.pipeline.CounterMode
 import it.unina.trafficanalyzer.pipeline.ExecutionMode
-import it.unina.trafficanalyzer.ui.screen.TrafficViewModel
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -143,17 +142,11 @@ fun TrafficScreen(
 
             val currentRate = state.recordsPerSecond
             if (currentRate != null) {
-                // Stato locale per il feedback visivo durante il trascinamento:
-                // l'aggiornamento verso il ViewModel avviene solo al rilascio
-                // (onValueChangeFinished), non ad ogni singolo movimento del dito,
-                // per non generare una ricomposizione ad ogni frame di drag.
+
                 var sliderPosition by remember(currentRate) {
                     mutableFloatStateOf(currentRate.toFloat())
                 }
 
-                // Se il ritmo cambia da fuori (es. tornando da SEQUENTIAL, o da
-                // un'altra sorgente), la posizione visiva dello slider si
-                // riallinea al valore effettivo dello stato.
                 LaunchedEffect(currentRate) {
                     sliderPosition = currentRate.toFloat()
                 }
