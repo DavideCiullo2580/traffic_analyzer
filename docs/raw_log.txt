@@ -1,0 +1,22 @@
+---------------------------- PROCESS STARTED (8344) for package it.unina.trafficanalyzer ----------------------------
+2026-12-10 23:48:26.379  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=1000 k=1 -> avg=50.8 us/rec | acc=98.40%
+2026-12-10 23:48:26.441  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=1000 k=3 -> avg=86.0 us/rec | acc=97.40%
+2026-12-10 23:48:26.510  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=1000 k=5 -> avg=89.2 us/rec | acc=96.20%
+2026-12-10 23:48:26.557  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=1000 k=7 -> avg=65.5 us/rec | acc=96.40%
+2026-12-10 23:48:26.603  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=1000 k=9 -> avg=61.7 us/rec | acc=96.40%
+2026-12-10 23:48:26.650  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=1000 k=10 -> avg=58.8 us/rec | acc=97.00%
+2026-12-10 23:48:26.697  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=1000 k=12 -> avg=63.9 us/rec | acc=96.80%
+2026-12-10 23:48:26.759  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=2000 k=1 -> avg=86.8 us/rec | acc=97.80%
+2026-12-10 23:48:26.821  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=2000 k=3 -> avg=86.0 us/rec | acc=97.60%
+2026-12-10 23:48:26.887  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=2000 k=5 -> avg=92.7 us/rec | acc=97.40%
+2026-12-10 23:48:26.965  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=2000 k=7 -> avg=116.9 us/rec | acc=97.00%
+2026-12-10 23:48:27.039  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=2000 k=9 -> avg=101.5 us/rec | acc=97.20%
+2026-12-10 23:48:27.112  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=2000 k=10 -> avg=103.6 us/rec | acc=96.60%
+2026-12-10 23:48:27.187  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=2000 k=12 -> avg=104.7 us/rec | acc=97.00%
+2026-12-10 23:48:27.310  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=3625 k=1 -> avg=175.2 us/rec | acc=98.20%
+2026-12-10 23:48:27.417  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=3625 k=3 -> avg=148.3 us/rec | acc=98.20%
+2026-12-10 23:48:27.522  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=3625 k=5 -> avg=147.5 us/rec | acc=98.40%
+2026-12-10 23:48:27.632  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=3625 k=7 -> avg=150.8 us/rec | acc=97.60%
+2026-12-10 23:48:27.748  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=3625 k=9 -> avg=169.0 us/rec | acc=97.60%
+2026-12-10 23:48:27.864  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=3625 k=10 -> avg=162.3 us/rec | acc=97.40%
+2026-12-10 23:48:27.980  8344-8366  KnnTuning               it.unina.trafficanalyzer             D  train=3625 k=12 -> avg=166.4 us/rec | acc=97.20%
