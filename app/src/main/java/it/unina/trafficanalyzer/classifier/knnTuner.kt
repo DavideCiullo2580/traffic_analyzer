@@ -3,33 +3,30 @@ package it.unina.trafficanalyzer.classifier
 import android.util.Log
 import it.unina.trafficanalyzer.data.TrafficRecord
 import java.util.Locale
-
-/**
- * Esito della taratura per una singola combinazione di dimensione del training e k.
- */
-data class TuningResult(
-    val trainSize: Int,
-    val k: Int,
-    val avgMicrosPerRecord: Double,
-    val accuracyPercent: Double
-)
+import kotlin.random.Random
 
 /**
  * Esegue una griglia di taratura per [KnnClassifier] variando k e la dimensione
  * del training set, misurando accuratezza e tempo medio per record.
  *
- * Il logging è iniettato tramite [tune]'s `logger`, non chiamato direttamente
- * su [android.util.Log]: un default che richiama Log.d fallirebbe comunque in
- * un test unitario JVM puro (src/test) se il chiamante dimenticasse di
- * sovrascriverlo, perché le classi android.* non sono implementate li' a meno
- * che il modulo non configuri `testOptions { unitTests { isReturnDefaultValues
- * = true } }`. Per questo `logger` non ha un valore di default generico: va
- * sempre passato esplicitamente, usando [ANDROID_LOGGER] sul dispositivo/
- * emulatore, o un logger a piacere (es. `{ }`, o `println`) nei test.
+ * Il logging è iniettato tramite il parametro `logger` di [tune], non chiamato
+ * direttamente su [android.util.Log]: in un test unitario JVM puro (src/test)
+ * le classi android.* non sono implementate, quindi un default che richiama
+ * Log.d farebbe fallire il test. Per questo `logger` va sempre passato:
+ * [ANDROID_LOGGER] sul dispositivo/emulatore, `{ }` o `::println` nei test.
  */
 object KnnTuner {
 
     private const val TAG = "KnnTuning"
+
+    /**
+     * Seme fisso per il sottocampionamento: la stessa taratura ripetuta usa
+     * sempre gli stessi record, quindi i risultati sono confrontabili.
+     */
+    private const val SAMPLE_SEED = 42L
+
+    /** Record classificati prima di ogni misura e scartati (riscaldamento). */
+    private const val WARMUP_RECORDS = 200
 
     /** Logger pronto per l'uso reale su Android, tramite [android.util.Log]. */
     val ANDROID_LOGGER: (String) -> Unit = { message -> Log.d(TAG, message) }
@@ -48,17 +45,31 @@ object KnnTuner {
         require(sampleStream.isNotEmpty()) { "Lo stream di valutazione non può essere vuoto" }
         require(kValues.all { it > 0 }) { "Tutti i valori di k devono essere > 0" }
 
-        val validTrainSizes = trainSizes.filter { it > 0 }.distinct().sorted()
+        // train.csv è ordinato per classe (prima le normali, poi gli attacchi):
+        // take(n) sul file così com'è darebbe un training con solo le prime
+        // classi. Mescolando una volta con seme fisso, ogni prefisso contiene
+        // tutte le classi in proporzione simile a quella del training completo.
+        val shuffledTrain = fullTrain.shuffled(Random(SAMPLE_SEED))
+
+        val validTrainSizes = trainSizes.filter { it in 1..fullTrain.size }.distinct().sorted()
         val results = ArrayList<TuningResult>(validTrainSizes.size * kValues.size)
 
         for (trainSize in validTrainSizes) {
-            val subTrain = fullTrain.take(trainSize)
+            val subTrain = shuffledTrain.take(trainSize)
             for (k in kValues) {
                 if (k > subTrain.size) continue
 
                 val classifier = KnnClassifier(trainSet = subTrain, k = k)
-                var correct = 0L
 
+                // Riscaldamento: le prime chiamate sono più lente (codice non
+                // ancora compilato dal JIT di ART, cache fredde). Senza questo
+                // passo la prima combinazione della griglia risulterebbe più
+                // lenta per un motivo che non dipende da k né dal training.
+                for (record in sampleStream.take(WARMUP_RECORDS)) {
+                    classifier.classify(record)
+                }
+
+                var correct = 0L
                 val startNanos = System.nanoTime()
                 for (record in sampleStream) {
                     val prediction = classifier.classify(record)
@@ -95,3 +106,13 @@ object KnnTuner {
         return results
     }
 }
+
+/**
+ * Esito della taratura per una singola combinazione di dimensione del training e k.
+ */
+data class TuningResult(
+    val trainSize: Int,
+    val k: Int,
+    val avgMicrosPerRecord: Double,
+    val accuracyPercent: Double
+)

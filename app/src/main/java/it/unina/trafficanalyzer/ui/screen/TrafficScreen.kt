@@ -18,7 +18,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -36,25 +35,6 @@ import kotlin.math.roundToInt
 private const val MIN_RECORDS_PER_SECOND = 50f
 private const val MAX_RECORDS_PER_SECOND = 2000f
 private const val RECORDS_PER_SECOND_STEPS = 38
-
-/**
- * Calcola la percentuale media di CPU del processo tra primo e ultimo campione
- * tenendo conto del numero di core disponibili.
- *
- * Usa solo primo e ultimo campione, non la media delle percentuali istantanee
- * di ogni campione: [ResourceSample.cpuTimeMillis] è un contatore cumulativo
- * monotono crescente, quindi il delta tra i due estremi dà già la percentuale
- * media corretta sull'intero intervallo osservato, senza bisogno di pesare
- * per la durata di ciascun intervallo tra campioni consecutivi.
- */
-private fun computeAverageCpuPercent(samples: List<ResourceSample>, cores: Int): Double {
-    if (samples.size < 2 || cores <= 0) return 0.0
-    val first = samples.first()
-    val last = samples.last()
-    val deltaWallMillis = (last.timeMillis - first.timeMillis).coerceAtLeast(1L)
-    val deltaCpuMillis = (last.cpuTimeMillis - first.cpuTimeMillis).coerceAtLeast(0L)
-    return (deltaCpuMillis.toDouble() / (deltaWallMillis.toDouble() * cores)) * 100.0
-}
 
 /**
  * Schermata principale in Compose per configurare l'esecuzione, avviare il benchmark/analisi
@@ -132,7 +112,12 @@ fun TrafficScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Modalità Benchmark (senza limite di ritmo)")
+                // weight(1f): il testo occupa lo spazio rimasto e va a capo, cosi'
+                // su schermi stretti non spinge lo Switch fuori dalla riga.
+                Text(
+                    text = "Modalità Benchmark (senza limite di ritmo)",
+                    modifier = Modifier.weight(1f)
+                )
                 Switch(
                     checked = state.recordsPerSecond == null,
                     enabled = !state.isRunning,
@@ -143,12 +128,12 @@ fun TrafficScreen(
             val currentRate = state.recordsPerSecond
             if (currentRate != null) {
 
+                // Posizione "provvisoria" dello slider mentre l'utente trascina: il
+                // ViewModel viene aggiornato solo al rilascio (onValueChangeFinished).
+                // remember(currentRate) ricrea lo stato quando il ritmo nel ViewModel
+                // cambia, quindi non serve un LaunchedEffect per risincronizzarlo.
                 var sliderPosition by remember(currentRate) {
                     mutableFloatStateOf(currentRate.toFloat())
-                }
-
-                LaunchedEffect(currentRate) {
-                    sliderPosition = currentRate.toFloat()
                 }
 
                 Text(
@@ -209,4 +194,23 @@ fun TrafficScreen(
             Text("Thread massimi osservati: $maxThreads")
         }
     }
+}
+
+/**
+ * Calcola la percentuale media di CPU del processo tra primo e ultimo campione
+ * tenendo conto del numero di core disponibili.
+ *
+ * Usa solo primo e ultimo campione, non la media delle percentuali istantanee
+ * di ogni campione: [ResourceSample.cpuTimeMillis] è un contatore cumulativo
+ * monotono crescente, quindi il delta tra i due estremi dà già la percentuale
+ * media corretta sull'intero intervallo osservato, senza bisogno di pesare
+ * per la durata di ciascun intervallo tra campioni consecutivi.
+ */
+private fun computeAverageCpuPercent(samples: List<ResourceSample>, cores: Int): Double {
+    if (samples.size < 2 || cores <= 0) return 0.0
+    val first = samples.first()
+    val last = samples.last()
+    val deltaWallMillis = (last.timeMillis - first.timeMillis).coerceAtLeast(1L)
+    val deltaCpuMillis = (last.cpuTimeMillis - first.cpuTimeMillis).coerceAtLeast(0L)
+    return (deltaCpuMillis.toDouble() / (deltaWallMillis.toDouble() * cores)) * 100.0
 }

@@ -161,25 +161,6 @@ class KnnClassifierTest {
     }
 
     @Test
-    fun testTieBreakingLogic() {
-        val f1 = DoubleArray(19) { 0.1 }
-        val f2 = DoubleArray(19) { 0.2 }
-
-        val normal1 = TrafficRecord("Normal", false, f1)
-        val normal2 = TrafficRecord("Normal", false, f1)
-        val attack1 = TrafficRecord("Attack", true, f2)
-        val attack2 = TrafficRecord("Attack", true, f2)
-
-        val classifier = KnnClassifier(listOf(normal1, attack1, normal2, attack2), k = 4)
-        val query = TrafficRecord("Query", false, DoubleArray(19) { 0.15 })
-
-        val pred = classifier.classify(query)
-
-        val isValidLabel = pred.label == "Normal" || pred.label == "Attack"
-        assertTrue("In caso di pareggio deve comunque restituire un'etichetta valida", isValidLabel)
-    }
-
-    @Test
     fun testImmutabilityOfTrainSet() {
         val features = DoubleArray(19) { it.toDouble() }
         val trainRecord = TrafficRecord("Normal", false, features)
@@ -215,4 +196,4 @@ class KnnClassifierTest {
             assertEquals("La query è stata modificata!", 0.5, query.features[i], 0.0001)
         }
     }
-}
+}

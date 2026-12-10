@@ -25,11 +25,13 @@ private const val MAX_RECORDS_PER_SECOND = 2000
  * [preferredPipelineWorkerCount], cosi' non va persa quando si passa
  * temporaneamente a sequenziale e poi si torna a pipeline.
  *
- * [counterMode] ha senso solo in modalità pipeline (sceglie se i contatori
- * condivisi dei worker sono aggiornati con incrementi non sincronizzati,
- * [CounterMode.LOCAL], o con [java.util.concurrent.atomic.AtomicLong],
- * [CounterMode.ATOMIC]); in sequenziale non esistono worker concorrenti,
- * quindi il valore resta quello scelto ma non viene usato da [buildConfig].
+ * [counterMode] ha senso solo in modalità pipeline e sceglie come i worker
+ * contano i risultati: con [CounterMode.LOCAL] ogni worker usa contatori suoi,
+ * non condivisi, che vengono sommati alla fine (nessuna sincronizzazione
+ * durante il lavoro); con [CounterMode.ATOMIC] tutti i worker incrementano gli
+ * stessi contatori condivisi di tipo [java.util.concurrent.atomic.AtomicLong].
+ * In sequenziale c'è un solo thread, quindi [buildConfig] passa il valore ma
+ * il runner sequenziale non lo usa.
  */
 data class TrafficUiState(
     val mode: ExecutionMode = ExecutionMode.PIPELINE,
@@ -216,4 +218,4 @@ class TrafficViewModel : ViewModel() {
     private companion object {
         val ALLOWED_WORKER_COUNTS = setOf(1, 2, 4)
     }
-}
+}
