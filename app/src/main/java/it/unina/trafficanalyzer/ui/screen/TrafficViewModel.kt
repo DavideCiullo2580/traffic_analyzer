@@ -30,8 +30,9 @@ private const val MAX_RECORDS_PER_SECOND = 2000
  * non condivisi, che vengono sommati alla fine (nessuna sincronizzazione
  * durante il lavoro); con [CounterMode.ATOMIC] tutti i worker incrementano gli
  * stessi contatori condivisi di tipo [java.util.concurrent.atomic.AtomicLong].
- * In sequenziale c'è un solo thread, quindi [buildConfig] passa il valore ma
- * il runner sequenziale non lo usa.
+ * In sequenziale c'è un solo thread e [PipelineConfig] accetta solo
+ * [CounterMode.LOCAL]: [buildConfig] lo forza, ma conserva in [counterMode] la
+ * scelta dell'utente, che torna valida passando di nuovo a pipeline.
  */
 data class TrafficUiState(
     val mode: ExecutionMode = ExecutionMode.PIPELINE,
@@ -173,7 +174,14 @@ class TrafficViewModel : ViewModel() {
             workerCount = current.workerCount,
             queueCapacity = current.queueCapacity,
             recordsPerSecond = current.recordsPerSecond,
-            counterMode = current.counterMode
+            // PipelineConfig rifiuta SEQUENTIAL + ATOMIC (un solo thread, niente da
+            // condividere): senza questo controllo, scegliere ATOMIC e poi
+            // Sequenziale faceva fallire la require() al click su "Avvia prova".
+            counterMode = if (current.mode == ExecutionMode.SEQUENTIAL) {
+                CounterMode.LOCAL
+            } else {
+                current.counterMode
+            }
         )
     }
 
@@ -218,4 +226,4 @@ class TrafficViewModel : ViewModel() {
     private companion object {
         val ALLOWED_WORKER_COUNTS = setOf(1, 2, 4)
     }
-}
+}

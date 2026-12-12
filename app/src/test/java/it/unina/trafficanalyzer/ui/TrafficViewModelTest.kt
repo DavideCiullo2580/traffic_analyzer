@@ -1,5 +1,6 @@
 package it.unina.trafficanalyzer.ui
 
+import it.unina.trafficanalyzer.pipeline.CounterMode
 import it.unina.trafficanalyzer.pipeline.ExecutionMode
 import it.unina.trafficanalyzer.ui.screen.TrafficViewModel
 import org.junit.Assert.assertEquals
@@ -120,5 +121,22 @@ class TrafficViewModelTest {
         viewModel.setMode(ExecutionMode.SEQUENTIAL)
 
         assertEquals(ExecutionMode.PIPELINE, viewModel.uiState.value.mode)
+    }
+
+    @Test
+    fun test_buildConfig_sequentialAfterAtomic_usesLocalCounters() {
+        // Scegliere ATOMIC in pipeline e poi passare a Sequenziale non deve
+        // produrre una PipelineConfig non valida (la require() lancerebbe
+        // IllegalArgumentException). La scelta ATOMIC resta nello stato e
+        // torna a valere quando si rientra in pipeline.
+        val viewModel = TrafficViewModel()
+        viewModel.setMode(ExecutionMode.PIPELINE)
+        viewModel.setCounterMode(CounterMode.ATOMIC)
+
+        viewModel.setMode(ExecutionMode.SEQUENTIAL)
+        assertEquals(CounterMode.LOCAL, viewModel.buildConfig().counterMode)
+
+        viewModel.setMode(ExecutionMode.PIPELINE)
+        assertEquals(CounterMode.ATOMIC, viewModel.buildConfig().counterMode)
     }
 }
