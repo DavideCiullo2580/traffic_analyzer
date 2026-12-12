@@ -20,8 +20,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import it.unina.trafficanalyzer.monitor.ResourceSample
+import it.unina.trafficanalyzer.pipeline.BenchmarkResult
 import it.unina.trafficanalyzer.pipeline.PipelineMetrics
 import it.unina.trafficanalyzer.service.AnalysisCallback
+import it.unina.trafficanalyzer.service.BenchmarkCallback
 import it.unina.trafficanalyzer.service.TrafficService
 import it.unina.trafficanalyzer.ui.screen.TrafficScreen
 import it.unina.trafficanalyzer.ui.screen.TrafficViewModel
@@ -30,8 +32,8 @@ import java.util.Locale
 
 /**
  * Unica Activity dell'app: mostra TrafficScreen e si collega (bind) a TrafficService.
- * Quando l'utente preme "Avvia prova" porta il servizio in primo piano e gli fa
- * eseguire l'analisi su un suo thread; l'esito torna al TrafficViewModel, che
+ * Quando l'utente preme "Avvia prova" o "Benchmark completo" porta il servizio in
+ * primo piano e gli fa eseguire il lavoro su un suo thread; l'esito torna al TrafficViewModel, che
  * sopravvive alla rotazione dello schermo. Non elabora nulla da sola.
  */
 class MainActivity : ComponentActivity() {
@@ -83,6 +85,7 @@ class MainActivity : ComponentActivity() {
                     TrafficScreen(
                         viewModel = viewModel,
                         onStartClick = ::startAnalysis,
+                        onBenchmarkClick = ::startBenchmark,
                         modifier = Modifier.padding(innerPadding)
                     )
                 }
@@ -126,6 +129,26 @@ class MainActivity : ComponentActivity() {
         service.executeAnalysis(config, engine::run, ResultCallback(viewModel))
     }
 
+    /**
+     * Come [startAnalysis], ma per il benchmark completo: non legge le scelte della
+     * schermata, perché BenchmarkRunner prova sempre tutte le configurazioni.
+     */
+    private fun startBenchmark() {
+        val service = trafficService
+        if (service == null) {
+            viewModel.onExecutionFailed("Servizio non ancora collegato, riprova tra un attimo")
+            return
+        }
+
+        viewModel.onExecutionStarted()
+
+        // Il benchmark dura minuti: a maggior ragione serve il servizio in primo piano.
+        startForegroundService(Intent(this, TrafficService::class.java))
+
+        val engine = (application as TrafficAnalyzerApp).engine
+        service.executeBenchmark(engine::runBenchmark, BenchmarkResultCallback(viewModel))
+    }
+
     private fun requestNotificationPermissionIfNeeded() {
         // Da Android 13 (API 33) le notifiche richiedono il permesso a runtime.
         // Se l'utente lo nega, l'analisi funziona lo stesso: si perde solo la notifica.
@@ -162,7 +185,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Riceve l'esito del benchmark completo (sul thread principale), lo scrive in
+     * Logcat con tag "Benchmark", una riga per configurazione come faceva il vecchio
+     * lancio provvisorio, e lo passa al ViewModel. Tiene solo il ViewModel per lo
+     * stesso motivo di [ResultCallback].
+     */
+    private class BenchmarkResultCallback(
+        private val viewModel: TrafficViewModel
+    ) : BenchmarkCallback {
+
+        override fun onSuccess(results: List<BenchmarkResult>, samples: List<ResourceSample>) {
+            Log.d(BENCHMARK_TAG, "core=${Runtime.getRuntime().availableProcessors()}  campioni del monitor=${samples.size}")
+            val baseline = results.first()
+            for (r in results) {
+                Log.d(BENCHMARK_TAG, String.format(Locale.US,
+                    "%-10s %-6s worker=%d  mediana=%8.1f ms  throughput=%7.0f rec/s  speedup=%.2f  accuratezza=%.3f  per worker=%s",
+                    r.config.mode, r.config.counterMode, r.config.workerCount, r.medianMillis,
+                    r.medianThroughput, r.speedupOver(baseline), r.runs.first().accuracy,
+                    r.runs.last().recordsPerWorker))
+            }
+            viewModel.onBenchmarkCompleted(results)
+        }
+
+        override fun onError(error: Throwable) {
+            Log.e(BENCHMARK_TAG, "Benchmark fallito", error)
+            viewModel.onExecutionFailed(error.message ?: error.javaClass.simpleName)
+        }
+    }
+
     private companion object {
         const val TAG = "Analisi"
+        const val BENCHMARK_TAG = "Benchmark"
     }
 }

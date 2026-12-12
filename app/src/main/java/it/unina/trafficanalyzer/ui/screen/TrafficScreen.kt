@@ -14,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -27,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import it.unina.trafficanalyzer.monitor.ResourceSample
+import it.unina.trafficanalyzer.pipeline.BenchmarkResult
 import it.unina.trafficanalyzer.pipeline.CounterMode
 import it.unina.trafficanalyzer.pipeline.ExecutionMode
 import java.util.Locale
@@ -37,13 +39,14 @@ private const val MAX_RECORDS_PER_SECOND = 2000f
 private const val RECORDS_PER_SECOND_STEPS = 38
 
 /**
- * Schermata principale in Compose per configurare l'esecuzione, avviare il benchmark/analisi
- * e visualizzare metriche e risorse del processo.
+ * Schermata principale in Compose per configurare l'esecuzione, avviare una prova
+ * singola o il benchmark completo e visualizzare metriche e risorse del processo.
  */
 @Composable
 fun TrafficScreen(
     viewModel: TrafficViewModel,
     onStartClick: () -> Unit,
+    onBenchmarkClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -163,6 +166,24 @@ fun TrafficScreen(
             Text(if (state.isRunning) "Elaborazione in corso..." else "Avvia prova")
         }
 
+        // Separatore e titolo propri: il benchmark completo ignora le scelte qui
+        // sopra e prova sempre tutte le configurazioni (sequenziale, 1/2/4 worker,
+        // LOCAL e ATOMIC) senza ritmo. Senza separazione sembrerebbe usarle.
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+        Text(text = "Benchmark completo", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "Prova tutte le configurazioni, senza ritmo, e ignora le scelte qui sopra. " +
+                    "Mediana di 5 ripetizioni: può durare qualche minuto.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedButton(
+            onClick = onBenchmarkClick,
+            enabled = !state.isRunning,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Avvia benchmark completo")
+        }
+
         state.errorMessage?.let { err ->
             Text(
                 text = "Errore: $err",
@@ -181,6 +202,10 @@ fun TrafficScreen(
             Text("Carico worker: ${metrics.recordsPerWorker.joinToString(" - ")}")
         }
 
+        if (state.benchmarkResults.isNotEmpty()) {
+            BenchmarkResults(state.benchmarkResults)
+        }
+
         if (state.resourceSamples.isNotEmpty()) {
             val avgCpu = computeAverageCpuPercent(state.resourceSamples, availableCores)
             val peakHeapMb = (state.resourceSamples.maxOf { it.usedMemoryBytes }) / (1024.0 * 1024.0)
@@ -193,6 +218,52 @@ fun TrafficScreen(
             Text("Picco heap Java: ${String.format(Locale.US, "%.1f", peakHeapMb)} MB")
             Text("Thread massimi osservati: $maxThreads")
         }
+    }
+}
+
+/**
+ * Tabella del benchmark completo: una riga per configurazione con mediana del
+ * tempo, throughput e speedup rispetto alla baseline sequenziale (il primo
+ * risultato, come restituito da BenchmarkRunner).
+ *
+ * Mostra anche l'accuratezza: deve essere identica in tutte le configurazioni,
+ * perché tutte classificano gli stessi record con lo stesso classificatore. Se
+ * cambiasse, la versione concorrente starebbe facendo un lavoro diverso.
+ */
+@Composable
+private fun BenchmarkResults(results: List<BenchmarkResult>) {
+    val baseline = results.first()
+    val accuracies = results.map { it.runs.first().accuracy }.distinct()
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    Text(text = "Risultati del benchmark", style = MaterialTheme.typography.titleMedium)
+    Text(
+        text = "Mediana di ${baseline.runs.size} ripetizioni per configurazione",
+        style = MaterialTheme.typography.bodySmall
+    )
+
+    results.forEach { r ->
+        val label = if (r.config.mode == ExecutionMode.SEQUENTIAL) {
+            "Sequenziale"
+        } else {
+            "Pipeline ${r.config.workerCount}w ${r.config.counterMode}"
+        }
+        Text(
+            String.format(
+                Locale.US, "%s: %.1f ms, %.0f rec/s, speedup %.2f",
+                label, r.medianMillis, r.medianThroughput, r.speedupOver(baseline)
+            )
+        )
+    }
+
+    if (accuracies.size == 1) {
+        Text("Accuratezza (uguale in tutte le configurazioni): " +
+                String.format(Locale.US, "%.1f", accuracies.first() * 100) + "%")
+    } else {
+        Text(
+            text = "Attenzione: accuratezza diversa tra le configurazioni: $accuracies",
+            color = MaterialTheme.colorScheme.error
+        )
     }
 }
 

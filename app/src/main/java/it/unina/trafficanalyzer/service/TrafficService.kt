@@ -14,6 +14,7 @@ import android.os.Looper
 import it.unina.trafficanalyzer.monitor.AndroidResourceMonitor
 import it.unina.trafficanalyzer.monitor.ResourceMonitor
 import it.unina.trafficanalyzer.monitor.ResourceSample
+import it.unina.trafficanalyzer.pipeline.BenchmarkResult
 import it.unina.trafficanalyzer.pipeline.PipelineConfig
 import it.unina.trafficanalyzer.pipeline.PipelineMetrics
 import java.util.concurrent.atomic.AtomicBoolean
@@ -34,8 +35,25 @@ interface AnalysisCallback {
 }
 
 /**
+ * Callback per l'esito del benchmark completo: un [BenchmarkResult] per
+ * configurazione, nell'ordine di [it.unina.trafficanalyzer.pipeline.BenchmarkRunner].
+ *
+ * Le callback vengono consegnate sul Main Thread.
+ */
+interface BenchmarkCallback {
+
+    fun onSuccess(
+        results: List<BenchmarkResult>,
+        samples: List<ResourceSample>
+    )
+
+    fun onError(error: Throwable)
+}
+
+/**
  * Foreground Service responsabile dell'esecuzione
- * della pipeline e del monitoraggio delle risorse.
+ * della pipeline (singola analisi o benchmark completo)
+ * e del monitoraggio delle risorse.
  *
  * L'elaborazione avviene su un thread dedicato,
  * separato dal Main Thread Android.
@@ -103,7 +121,7 @@ class TrafficService : Service() {
     }
 
     /**
-     * Avvia l'elaborazione su un thread dedicato.
+     * Avvia una singola analisi su un thread dedicato.
      *
      * @param config configurazione della pipeline.
      * @param pipelineTask funzione che esegue il runner.
@@ -114,12 +132,58 @@ class TrafficService : Service() {
         pipelineTask: (PipelineConfig) -> PipelineMetrics,
         callback: AnalysisCallback
     ) {
+        runInBackground(
+            notificationText = "Elaborazione (worker=${config.workerCount}) in corso...",
+            task = { pipelineTask(config) },
+            onSuccess = callback::onSuccess,
+            onError = callback::onError
+        )
+    }
+
+    /**
+     * Avvia il benchmark completo (baseline e pipeline con 1, 2 e 4 worker,
+     * contatori LOCAL e ATOMIC, più ripetizioni) su un thread dedicato.
+     * Usa lo stesso meccanismo di [executeAnalysis]: una sola elaborazione
+     * alla volta, monitor attivo, risultato consegnato sul Main Thread.
+     *
+     * @param benchmarkTask funzione che esegue il benchmark.
+     * @param callback callback per comunicare il risultato.
+     */
+    fun executeBenchmark(
+        benchmarkTask: () -> List<BenchmarkResult>,
+        callback: BenchmarkCallback
+    ) {
+        runInBackground(
+            notificationText = "Benchmark completo in corso...",
+            task = benchmarkTask,
+            onSuccess = callback::onSuccess,
+            onError = callback::onError
+        )
+    }
+
+    /**
+     * Esegue [task] su un thread dedicato, con il monitor delle risorse attivo,
+     * e consegna l'esito sul Main Thread.
+     *
+     * È generica nel tipo del risultato [T]: lo stesso codice serve sia alla
+     * singola analisi ([PipelineMetrics]) sia al benchmark (lista di
+     * [BenchmarkResult]), così la gestione di thread, monitor, errori e
+     * arresto del servizio è scritta una volta sola. `T : Any` vuol dire che il
+     * risultato non può essere null: così "null" indica senza ambiguità che
+     * task() non ha restituito niente.
+     */
+    private fun <T : Any> runInBackground(
+        notificationText: String,
+        task: () -> T,
+        onSuccess: (T, List<ResourceSample>) -> Unit,
+        onError: (Throwable) -> Unit
+    ) {
 
         // Acquisizione atomica del diritto di esecuzione.
         if (!running.compareAndSet(false, true)) {
 
             mainHandler.post {
-                callback.onError(
+                onError(
                     IllegalStateException(
                         "Un'elaborazione è già in corso."
                     )
@@ -129,22 +193,20 @@ class TrafficService : Service() {
             return
         }
 
-        updateNotification(
-            "Elaborazione (worker=${config.workerCount}) in corso..."
-        )
+        updateNotification(notificationText)
 
         val thread = Thread({
 
-            var metrics: PipelineMetrics? = null
+            var result: T? = null
             var failure: Throwable? = null
 
             try {
 
                 resourceMonitor.start(SAMPLE_INTERVAL_MILLIS)
 
-                // Il runner viene eseguito esclusivamente
+                // Il lavoro viene eseguito esclusivamente
                 // sul thread dedicato.
-                metrics = pipelineTask(config)
+                result = task()
 
             } catch (e: InterruptedException) {
 
@@ -178,8 +240,8 @@ class TrafficService : Service() {
                 runnerThread = null
                 running.set(false)
 
-                // Analisi terminata (con successo o errore): il servizio non deve
-                // restare in primo piano né vivo in attesa di nulla.
+                // Elaborazione terminata (con successo o errore): il servizio non
+                // deve restare in primo piano né vivo in attesa di nulla.
                 stopForegroundAndService()
             }
 
@@ -190,7 +252,7 @@ class TrafficService : Service() {
                 val error = failure
 
                 mainHandler.post {
-                    callback.onError(error)
+                    onError(error)
                 }
 
             } else {
@@ -198,16 +260,17 @@ class TrafficService : Service() {
                 try {
 
                     val samples = resourceMonitor.samples().toList()
-                    val result = requireNotNull(metrics)
+
+                    val value = requireNotNull(result)
 
                     mainHandler.post {
-                        callback.onSuccess(result, samples)
+                        onSuccess(value, samples)
                     }
 
                 } catch (e: Exception) {
 
                     mainHandler.post {
-                        callback.onError(e)
+                        onError(e)
                     }
                 }
             }
@@ -226,7 +289,7 @@ class TrafficService : Service() {
             running.set(false)
 
             mainHandler.post {
-                callback.onError(e)
+                onError(e)
             }
         }
     }

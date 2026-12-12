@@ -2,8 +2,12 @@ package it.unina.trafficanalyzer
 
 import android.content.Context
 import android.util.Log
+import it.unina.trafficanalyzer.classifier.Classifier
 import it.unina.trafficanalyzer.classifier.KnnClassifier
 import it.unina.trafficanalyzer.data.DatasetLoader
+import it.unina.trafficanalyzer.data.TrafficRecord
+import it.unina.trafficanalyzer.pipeline.BenchmarkResult
+import it.unina.trafficanalyzer.pipeline.BenchmarkRunner
 import it.unina.trafficanalyzer.pipeline.ExecutionMode
 import it.unina.trafficanalyzer.pipeline.PipelineConfig
 import it.unina.trafficanalyzer.pipeline.PipelineMetrics
@@ -12,9 +16,9 @@ import it.unina.trafficanalyzer.pipeline.SequentialRunner
 
 /**
  * Collega i dati ai runner: carica train e stream una sola volta, crea il
- * classificatore k-NN e i due runner, e con run() esegue la modalità scelta.
- * run() è la funzione che MainActivity passa a TrafficService come pipelineTask:
- * gira sul thread del servizio e si blocca fino alla fine dell'esecuzione.
+ * classificatore k-NN e i due runner. run() esegue una volta la modalità scelta,
+ * runBenchmark() il benchmark completo. Sono le funzioni che MainActivity passa a
+ * TrafficService: girano sul thread del servizio e si bloccano fino alla fine.
  */
 class AnalysisEngine(context: Context) {
 
@@ -42,6 +46,14 @@ class AnalysisEngine(context: Context) {
         ExecutionMode.PIPELINE -> runners.pipeline.run(config)
     }
 
+    /**
+     * Esegue il benchmark completo con i valori predefiniti di BenchmarkRunner:
+     * baseline e pipeline con 1, 2 e 4 worker, contatori LOCAL e ATOMIC, 1 giro di
+     * riscaldamento e 5 ripetizioni. Bloccante e lungo: mai dal thread principale.
+     */
+    fun runBenchmark(): List<BenchmarkResult> =
+        BenchmarkRunner(runners.stream, runners.classifier).run()
+
     private fun createRunners(): Runners {
         val loader = DatasetLoader(appContext)
         val train = loader.loadTrain()
@@ -51,10 +63,15 @@ class AnalysisEngine(context: Context) {
                 "core=${Runtime.getRuntime().availableProcessors()}")
         // I runner non tengono stato tra un'esecuzione e l'altra (coda e worker
         // nascono dentro run()), quindi si possono creare una volta e riusare.
-        return Runners(SequentialRunner(stream, classifier), PipelineRunner(stream, classifier))
+        return Runners(stream, classifier)
     }
 
-    private class Runners(val sequential: SequentialRunner, val pipeline: PipelineRunner)
+    // Tiene anche stream e classificatore perché il benchmark li riceve così
+    // come sono e crea i suoi runner (vedi BenchmarkRunner).
+    private class Runners(val stream: List<TrafficRecord>, val classifier: Classifier) {
+        val sequential = SequentialRunner(stream, classifier)
+        val pipeline = PipelineRunner(stream, classifier)
+    }
 
     private companion object {
         const val TAG = "Analisi"

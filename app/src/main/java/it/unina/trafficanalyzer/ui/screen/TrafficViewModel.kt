@@ -2,6 +2,7 @@ package it.unina.trafficanalyzer.ui.screen
 
 import androidx.lifecycle.ViewModel
 import it.unina.trafficanalyzer.monitor.ResourceSample
+import it.unina.trafficanalyzer.pipeline.BenchmarkResult
 import it.unina.trafficanalyzer.pipeline.CounterMode
 import it.unina.trafficanalyzer.pipeline.ExecutionMode
 import it.unina.trafficanalyzer.pipeline.PipelineConfig
@@ -30,6 +31,10 @@ private const val MAX_RECORDS_PER_SECOND = 2000
  * non condivisi, che vengono sommati alla fine (nessuna sincronizzazione
  * durante il lavoro); con [CounterMode.ATOMIC] tutti i worker incrementano gli
  * stessi contatori condivisi di tipo [java.util.concurrent.atomic.AtomicLong].
+ * La schermata mostra sempre l'ultima cosa eseguita: dopo una prova singola
+ * [lastMetrics] e [resourceSamples], dopo un benchmark completo
+ * [benchmarkResults]; il completamento di una svuota i campi dell'altra.
+ *
  * In sequenziale c'è un solo thread e [PipelineConfig] accetta solo
  * [CounterMode.LOCAL]: [buildConfig] lo forza, ma conserva in [counterMode] la
  * scelta dell'utente, che torna valida passando di nuovo a pipeline.
@@ -44,6 +49,7 @@ data class TrafficUiState(
     val isRunning: Boolean = false,
     val lastMetrics: PipelineMetrics? = null,
     val resourceSamples: List<ResourceSample> = emptyList(),
+    val benchmarkResults: List<BenchmarkResult> = emptyList(),
     val errorMessage: String? = null
 )
 
@@ -207,6 +213,25 @@ class TrafficViewModel : ViewModel() {
                 isRunning = false,
                 lastMetrics = metrics,
                 resourceSamples = samples.toList(),
+                benchmarkResults = emptyList(),
+                errorMessage = null
+            )
+        }
+    }
+
+    /**
+     * Aggiorna i risultati al termine del benchmark completo.
+     * L'inizio si segnala con lo stesso [onExecutionStarted] della prova
+     * singola e un errore con [onExecutionFailed]: per la schermata, in tutti e
+     * due i casi, "in corso" vuol dire solo che i controlli sono bloccati.
+     */
+    fun onBenchmarkCompleted(results: List<BenchmarkResult>) {
+        _uiState.update {
+            it.copy(
+                isRunning = false,
+                benchmarkResults = results.toList(),
+                lastMetrics = null,
+                resourceSamples = emptyList(),
                 errorMessage = null
             )
         }

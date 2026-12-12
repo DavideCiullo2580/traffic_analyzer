@@ -1,9 +1,13 @@
 package it.unina.trafficanalyzer.ui
 
+import it.unina.trafficanalyzer.pipeline.BenchmarkResult
 import it.unina.trafficanalyzer.pipeline.CounterMode
 import it.unina.trafficanalyzer.pipeline.ExecutionMode
+import it.unina.trafficanalyzer.pipeline.PipelineConfig
+import it.unina.trafficanalyzer.pipeline.PipelineMetrics
 import it.unina.trafficanalyzer.ui.screen.TrafficViewModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -138,5 +142,31 @@ class TrafficViewModelTest {
 
         viewModel.setMode(ExecutionMode.PIPELINE)
         assertEquals(CounterMode.ATOMIC, viewModel.buildConfig().counterMode)
+    }
+
+    @Test
+    fun test_benchmarkAndSingleRun_replaceEachOthersResults() {
+        // La schermata mostra solo l'ultima cosa eseguita: un benchmark
+        // completato toglie i risultati della prova singola, e viceversa.
+        val viewModel = TrafficViewModel()
+        val config = PipelineConfig(ExecutionMode.SEQUENTIAL)
+        val metrics = PipelineMetrics(config, 10, 9, 10, listOf(10L), 1_000_000)
+
+        viewModel.onExecutionStarted()
+        viewModel.onExecutionCompleted(metrics, emptyList())
+        viewModel.onExecutionStarted()
+        viewModel.onBenchmarkCompleted(listOf(BenchmarkResult(config, listOf(metrics))))
+
+        var state = viewModel.uiState.value
+        assertFalse(state.isRunning)
+        assertEquals(1, state.benchmarkResults.size)
+        assertNull(state.lastMetrics)
+
+        viewModel.onExecutionStarted()
+        viewModel.onExecutionCompleted(metrics, emptyList())
+
+        state = viewModel.uiState.value
+        assertEquals(metrics, state.lastMetrics)
+        assertTrue(state.benchmarkResults.isEmpty())
     }
 }
